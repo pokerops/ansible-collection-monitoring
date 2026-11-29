@@ -3,7 +3,7 @@
 [![Build Status](https://github.com/pokerops/ansible-collection-monitoring/actions/workflows/build.yml/badge.svg)](https://github.com/pokerops/ansible-collection-monitoring/actions/workflows/build.yml)
 [![Ansible Galaxy](http://img.shields.io/badge/ansible--galaxy-pokerops.monitoring-blue.svg)](https://galaxy.ansible.com/ui/repo/published/pokerops/monitoring/)
 
-An Ansible collection to deploy and manage monitoring infrastructure using Elastic Beats (Filebeat, Metricbeat, Heartbeat, Packetbeat) and Vector for log/metric collection and forwarding.
+An Ansible collection to deploy and manage monitoring infrastructure using Elastic Beats (Filebeat, Metricbeat, Heartbeat, Packetbeat) or Grafana Alloy as host agents, and Vector for log/metric collection and forwarding.
 
 ## Description
 
@@ -12,6 +12,7 @@ This collection provides roles and playbooks for setting up comprehensive monito
 - [**Filebeat**](https://www.elastic.co/beats/filebeat): Lightweight shipper for forwarding and centralizing log data
 - [**Metricbeat**](https://www.elastic.co/beats/metricbeat): Lightweight shipper for metrics collection
 - [**Heartbeat**](https://www.elastic.co/beats/heartbeat): Uptime monitoring for services
+- [**Alloy**](https://grafana.com/docs/alloy/latest/): Grafana's OpenTelemetry-compatible collector, used as the host metrics agent
 - [**Vector**](https://vector.dev/): High-performance observability data pipeline
 
 ## ToDo
@@ -42,6 +43,9 @@ The collection provides the following playbooks for common operations:
 
 - `playbooks/install.yml`: Agent install playbook
 - `playbooks/uninstall.yml`: Agent uninstallation playbook
+- `playbooks/alloy/install.yml`, `playbooks/alloy/uninstall.yml`: Alloy agent playbooks
+- `playbooks/beats/install.yml`, `playbooks/beats/uninstall.yml`: Beats agent playbooks
+- `playbooks/vector/install.yml`, `playbooks/vector/uninstall.yml`: Vector playbooks
 
 ## Usage Examples
 
@@ -117,6 +121,35 @@ The collection provides the following playbooks for common operations:
     - pokerops.monitoring.heartbeat
 ```
 
+## Monitoring Agents
+
+The host monitoring agent is selected per host or group with `monitoring_agent`, so an environment can migrate one host at a time:
+
+| Value   | Agent                                              |
+| ------- | -------------------------------------------------- |
+| `beats` | Filebeat, Metricbeat and Heartbeat (default)       |
+| `alloy` | Grafana Alloy, collecting host and process metrics |
+
+The install playbooks uninstall the other agent from hosts that switch, so running `playbooks/install.yml` after changing `monitoring_agent` migrates the host. Both agents ship through the local Vector instance. Alloy remote-writes to Vector on `127.0.0.1:9205` (`monitoring_vector_alloy_port`); the only Vector output for Alloy metrics at present is the local file sink enabled with `monitoring_vector_output_file_enable`.
+
+### Common variables
+
+| Variable                       | Default | Description                                               |
+| ------------------------------ | ------- | --------------------------------------------------------- |
+| `monitoring_agent`             | `beats` | Host monitoring agent, `alloy` or `beats`                 |
+| `monitoring_agent_location`    | `""`    | Location label attached to agent data, required           |
+| `monitoring_agent_environment` | `""`    | Environment label attached to agent data, required        |
+| `monitoring_agent_function`    | `""`    | Function label attached to agent data, required           |
+
+### Alloy variables
+
+| Variable                          | Default                  | Description                                                    |
+| --------------------------------- | ------------------------ | -------------------------------------------------------------- |
+| `monitoring_alloy_version`        | see `defaults/main.yml`  | Alloy release installed from the GitHub release package        |
+| `monitoring_alloy_scrape_interval`| `15s`                    | Host metrics scrape interval                                   |
+| `monitoring_alloy_process_enable` | `true`                   | Collect per-process metrics in addition to host metrics        |
+| `monitoring_vector_alloy_port`    | `9205`                   | Local Vector port that receives Alloy remote write requests    |
+
 ## Role Variables
 
 Each role has extensive configuration options. Please refer to the `defaults/main.yml` file in each role directory for detailed variable documentation:
@@ -179,6 +212,7 @@ pokerops.monitoring/
 │   ├── metricbeat/        # Metricbeat role
 │   └── packetbeat/        # Packetbeat role
 ├── playbooks/             # Ready-to-use playbooks
+│   ├── alloy/            # Alloy playbooks
 │   ├── beats/            # Beat-specific playbooks
 │   ├── vector/           # Vector playbooks
 │   ├── check.yml         # Status checks
@@ -187,7 +221,8 @@ pokerops.monitoring/
 └── extensions/           # Molecule scenarios
     └── molecule/
         ├── common/       # Shared test files
-        └── default/      # Default test scenario
+        ├── beats/        # Beats agent test scenario
+        └── alloy/        # Alloy agent test scenario
 ```
 
 ## License

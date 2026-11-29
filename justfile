@@ -3,7 +3,7 @@ set allow-duplicate-recipes := true
 
 import '.devbox/virtenv/pokerops.ansible-utils.molecule/justfile'
 
-MOLECULE_SCENARIO := "legacy"
+MOLECULE_SCENARIO := "beats"
 MOLECULE_LOCAL_KUBECONFIG := `pwd` + "/.kubeconfig"
 MOLECULE_KVM_IMAGE := 'https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img'
 
@@ -96,7 +96,7 @@ check-vector:
   for BEAT in filebeat heartbeat metricbeat; do
     render "${BEAT}" -e "beat_name=${BEAT}" -e "beat_port=9200" -e "beat_elasticsearch_index=${BEAT}"
   done
-  for NAME in filesystem ntp rabbitmq; do
+  for NAME in alloy filesystem ntp rabbitmq; do
     render "${NAME}"
   done
   docker run --rm --network none \

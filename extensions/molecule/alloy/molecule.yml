@@ -84,7 +84,7 @@ provisioner:
           rabbitmq_port: 5672
           rabbitmq_api_port: 15672
           # Monitoring params
-          monitoring_mode_legacy: true
+          monitoring_agent: alloy
           monitoring_vector_output_file_enable: true
           monitoring_agent_location: "local"
           monitoring_agent_environment: "molecule"
@@ -92,53 +92,6 @@ provisioner:
           monitoring_elasticsearch_hosts: []
           monitoring_elasticsearch_username: "elasticsearch"
           monitoring_elasticsearch_password: "elasticsearch"
-          monitoring_heartbeat_conf_monitors:
-            - type: http
-              id: "google"
-              name: "Google"
-              schedule: "@every 10s"
-              urls:
-                - "https://www.google.com"
-              check.response.status: 200
-          monitoring_metricbeat_modules:
-            system:
-              - module: system
-                enabled: true
-                metricsets:
-                  - cpu
-                  - load
-                  - memory
-                  - network
-                  - diskio
-                  - filesystem
-                cpu:
-                  metrics:
-                    - percentages
-                    - normalized_percentages
-                period: 10s
-            systemd:
-              - module: system
-                enabled: true
-                metricsets:
-                  - process
-                processes: ["systemd$$"]
-                period: 10s
-          monitoring_filebeat_modules:
-            postgresql:
-              - module: postgresql
-                log:
-                  enabled: true
-                  var.paths:
-                    - /var/log/postgresql/postgresql-*.log
-          monitoring_filebeat_inputs:
-            - type: filestream
-              id: mongodb
-              paths:
-                - "/var/log/mongodb/mongod.log"
-            - type: filestream
-              id: mysqlrouter
-              paths:
-                - "/var/log/mysqlrouter/mysqlrouter.log"
           monitoring_filesystem_checks:
             - path: "{{ molecule_tmpdir[0] }}"
               recursive: true
