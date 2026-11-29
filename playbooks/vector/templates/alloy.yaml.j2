@@ -5,6 +5,16 @@ sources:
     address: "127.0.0.1:{{ vector_alloy_port }}"
 
 sinks:
+{% if vector_metrics_endpoint | length > 0 %}
+  alloy_metrics:
+    type: "prometheus_remote_write"
+    inputs: ["alloy_remote_write"]
+    endpoint: "{{ vector_metrics_endpoint }}"
+    buffer:
+      type: "disk"
+      max_size: {{ vector_buffer_size }}
+      when_full: "{{ vector_buffer_when_full }}"
+{% endif %}
 {% if vector_output_file_enable %}
   alloy_file:
     type: "file"

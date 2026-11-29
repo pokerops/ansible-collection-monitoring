@@ -66,33 +66,42 @@
             - metricbeat
             - heartbeat-elastic
 
-    - name: Create log paths
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: directory
-        mode: "0755"
-      loop:
-        - "/var/log/mongodb"
-        - "/var/log/mysqlrouter"
+        - name: Verify alloy is not installed
+          ansible.builtin.assert:
+            that: "'alloy.service' not in ansible_facts.services"
+            fail_msg: "alloy service is installed on a host using beats"
 
-    - name: Create log samples
-      ansible.builtin.template:
-        src: "{{ item.name }}.j2.log"
-        dest: "{{ item.path }}"
-        owner: root
-        group: syslog
-        mode: "0640"
-      vars:
-        _ansible_date: "{{ ansible_date_time }}"
-      loop_control:
-        label: "{{ item.path }}"
-      loop:
-        - name: mongod
-          path: /var/log/mongodb/mongod.log
-          date: "{{ _ansible_date.iso8601 }}"
-        - name: mysqlrouter
-          path: /var/log/mysqlrouter/mysqlrouter.log
-          date: "{{ _ansible_date.date }} {{ _ansible_date.time }}"
+        - name: Truncate filebeat events
+          ansible.builtin.command: truncate -s 0 /var/log/vector/filebeat.log
+          changed_when: true
+
+        - name: Create log paths
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            mode: "0755"
+          loop:
+            - "/var/log/mongodb"
+            - "/var/log/mysqlrouter"
+
+        - name: Create log samples
+          ansible.builtin.template:
+            src: "{{ item.name }}.j2.log"
+            dest: "{{ item.path }}"
+            owner: root
+            group: syslog
+            mode: "0640"
+          vars:
+            _ansible_date: "{{ ansible_date_time }}"
+          loop_control:
+            label: "{{ item.path }}"
+          loop:
+            - name: mongod
+              path: /var/log/mongodb/mongod.log
+              date: "{{ _ansible_date.iso8601 }}"
+            - name: mysqlrouter
+              path: /var/log/mysqlrouter/mysqlrouter.log
+              date: "{{ _ansible_date.date }} {{ _ansible_date.time }}"
 
         - name: Pause for 15 seconds to allow beats to send data
           ansible.builtin.pause:
@@ -236,6 +245,22 @@
           vars:
             _cpu: "{{ alloy_events | selectattr('name', 'equalto', 'node_cpu_seconds_total') | first }}"
             _tags: "{{ _cpu.tags }}"
+
+        - name: Verify alloy icmp probes
+          ansible.builtin.assert:
+            that: monitoring_alloy_probes | selectattr('type', 'equalto', 'icmp') | list | length > 0
+            fail_msg: "alloy scenario must configure an icmp probe"
+
+        - name: Verify alloy uptime probes
+          ansible.builtin.assert:
+            that:
+              - _probe_instances | difference(_up) | length == 0
+            fail_msg: "alloy probes {{ _probe_instances | difference(_up) }} did not report probe_success 1"
+          vars:
+            _probe_instances: "{{ monitoring_alloy_probes | map(attribute='name') | list }}"
+            _success: "{{ alloy_events | selectattr('name', 'equalto', 'probe_success') | list }}"
+            _up: "{{ _success | selectattr('gauge.value', 'equalto', 1) | map(attribute='tags.instance') | unique | list }}"
+          when: monitoring_alloy_probes | default([]) | length > 0
 
     - name: Slurp filesystem events
       ansible.builtin.slurp:

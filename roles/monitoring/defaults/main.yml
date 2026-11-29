@@ -20,6 +20,13 @@ monitoring_vector_filebeat_port: 9201
 monitoring_vector_heartbeat_port: 9202
 monitoring_vector_packetbeat_port: 9203
 monitoring_vector_rabbitmq_heartbeat: 10 #  AMQP heartbeat in seconds
+# Remote destinations for agent data, required for the alloy agent
+monitoring_metrics_endpoint: "" #  remote_write URL, e.g. http://ingestor.example.com:9090/
+monitoring_metrics_buffer_size: 1073741824 #  disk buffer in bytes for metrics not yet delivered
+monitoring_metrics_buffer_when_full: drop_newest #  drop_newest | block
+monitoring_logging_endpoint: "" #  Vector native protocol host:port, e.g. ingestor.example.com:8989
+monitoring_logging_buffer_size: 1073741824 #  disk buffer in bytes for logs not yet delivered
+monitoring_logging_buffer_when_full: drop_newest #  drop_newest | block
 monitoring_vector_output_file_enable: false
 monitoring_vector_output_file_size: 52428800
 monitoring_vector_output_file_count: 7
@@ -31,7 +38,15 @@ monitoring_vector_alloy_port: 9205
 monitoring_alloy_version: "1.22.0"
 monitoring_alloy_scrape_interval: 15s
 monitoring_alloy_process_enable: true
+monitoring_alloy_probe_interval: 60s
+# Uptime probes, the Alloy equivalent of heartbeat monitors. Each probe has a name, an address
+# and a type (http, tcp or icmp), e.g. {name: web, type: http, address: "https://example.com"}
+monitoring_alloy_probes: []
 
+monitoring_filesystem_checks: []
+monitoring_rabbitmq_checks: {}
+
+# legacy mode variables
 monitoring_legacy_enable: false
 monitoring_beat_configs:
   - name: filebeat
@@ -106,6 +121,3 @@ monitoring_metricbeat_conf_output:
 monitoring_heartbeat_conf_monitors: []
 monitoring_heartbeat_conf_output:
   logstash.hosts: ["localhost:{{ monitoring_vector_heartbeat_port }}"]
-
-monitoring_filesystem_checks: []
-monitoring_rabbitmq_checks: {}

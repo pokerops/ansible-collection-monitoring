@@ -21,6 +21,27 @@ prometheus.scrape "host" {
   scrape_interval = "{{ alloy_scrape_interval }}"
 }
 
+{% if alloy_probes | length > 0 %}
+
+prometheus.exporter.blackbox "probes" {
+  config = "{ modules: { http: { prober: http, timeout: 5s }, tcp: { prober: tcp, timeout: 5s }, icmp: { prober: icmp, timeout: 5s } } }"
+{% for probe in alloy_probes %}
+
+  target {
+    name    = "{{ probe.name }}"
+    address = "{{ probe.address }}"
+    module  = "{{ probe.type }}"
+  }
+{% endfor %}
+}
+
+prometheus.scrape "probes" {
+  targets         = prometheus.exporter.blackbox.probes.targets
+  forward_to      = [prometheus.remote_write.vector.receiver]
+  scrape_interval = "{{ alloy_probe_interval }}"
+}
+{% endif %}
+
 // The local Vector is the only component that writes to the remote endpoint
 prometheus.remote_write "vector" {
   endpoint {

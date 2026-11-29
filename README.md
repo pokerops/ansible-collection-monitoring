@@ -130,7 +130,7 @@ The host monitoring agent is selected per host or group with `monitoring_agent`,
 | `beats` | Filebeat, Metricbeat and Heartbeat (default)       |
 | `alloy` | Grafana Alloy, collecting host and process metrics |
 
-The install playbooks uninstall the other agent from hosts that switch, so running `playbooks/install.yml` after changing `monitoring_agent` migrates the host. Both agents ship through the local Vector instance. Alloy remote-writes to Vector on `127.0.0.1:9205` (`monitoring_vector_alloy_port`); the only Vector output for Alloy metrics at present is the local file sink enabled with `monitoring_vector_output_file_enable`.
+The install playbooks uninstall the other agent from hosts that switch, so running `playbooks/install.yml` after changing `monitoring_agent` migrates the host. Both agents ship through the local Vector instance. Alloy remote-writes to Vector on `127.0.0.1:9205` (`monitoring_vector_alloy_port`); Vector forwards them to `monitoring_metrics_endpoint`. The Vector playbook fails for `alloy` hosts without both `monitoring_metrics_endpoint` and `monitoring_logging_endpoint`.
 
 ### Common variables
 
@@ -148,7 +148,33 @@ The install playbooks uninstall the other agent from hosts that switch, so runni
 | `monitoring_alloy_version`        | see `defaults/main.yml`  | Alloy release installed from the GitHub release package        |
 | `monitoring_alloy_scrape_interval`| `15s`                    | Host metrics scrape interval                                   |
 | `monitoring_alloy_process_enable` | `true`                   | Collect per-process metrics in addition to host metrics        |
+| `monitoring_alloy_probes`         | `[]`                     | Uptime probes (`name`, `address`, `type` of `http`, `tcp` or `icmp`) |
+| `monitoring_alloy_probe_interval` | `60s`                    | Uptime probe interval                                          |
+| `monitoring_metrics_endpoint`     | `""`                     | Remote metrics destination (remote_write URL), required for `alloy` |
+| `monitoring_logging_endpoint`        | `""`                     | Remote logs destination (Vector native `host:port`), required for `alloy` |
+| `monitoring_metrics_buffer_size`  | `1073741824`             | Disk buffer in bytes for metrics not yet delivered             |
+| `monitoring_metrics_buffer_when_full` | `drop_newest`        | When the metrics buffer is full, `drop_newest` or `block`      |
+| `monitoring_logging_buffer_size`  | `1073741824`             | Disk buffer in bytes for logs not yet delivered                |
+| `monitoring_logging_buffer_when_full` | `drop_newest`        | When the logs buffer is full, `drop_newest` or `block`         |
 | `monitoring_vector_alloy_port`    | `9205`                   | Local Vector port that receives Alloy remote write requests    |
+
+Alloy replaces Heartbeat uptime checks with the blackbox exporter, which reports `probe_success`, `probe_duration_seconds` and `probe_http_status_code` per probe, labelled with the probe name as `instance`:
+
+```yaml
+monitoring_alloy_probes:
+  - name: web
+    type: http
+    address: https://example.com
+  - name: database
+    type: tcp
+    address: db.example.com:5432
+```
+
+ICMP probes use unprivileged ICMP sockets, which need the Alloy service group to be within `net.ipv4.ping_group_range` (the default on current Ubuntu releases).
+
+## Variable naming
+
+Variables are named `<collection>_<component>_<setting>`, as in `pokerops.rke2`. The component is a tool (`monitoring_vector_*`, `monitoring_alloy_*`) or a functional area (`monitoring_metrics_*`, `monitoring_logging_*`). Functional areas are named after the signal they carry, so the remote destinations are `monitoring_metrics_endpoint` and `monitoring_logging_endpoint`, matching `rke2_monitoring_endpoint` and `rke2_logging_endpoint` in `pokerops.rke2`.
 
 ## Role Variables
 
@@ -222,7 +248,8 @@ pokerops.monitoring/
     └── molecule/
         ├── common/       # Shared test files
         ├── beats/        # Beats agent test scenario
-        └── alloy/        # Alloy agent test scenario
+        ├── alloy/        # Alloy agent test scenario
+        └── migrate/      # Agent switch test scenario (beats, alloy, beats)
 ```
 
 ## License

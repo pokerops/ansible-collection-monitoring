@@ -1,0 +1,27 @@
+---
+# Switch the agent on the same hosts, to verify that each agent is replaced by the next one
+# and not only installed on a clean host. The scenario verify step covers the final state
+- name: Install beats agent
+  ansible.builtin.import_playbook: install.yml
+  vars:
+    monitoring_agent: beats
+
+- name: Verify beats agent
+  ansible.builtin.import_playbook: verify.yml
+  vars:
+    monitoring_agent: beats
+
+- name: Switch to alloy agent
+  ansible.builtin.import_playbook: install.yml
+  vars:
+    monitoring_agent: alloy
+
+- name: Verify alloy agent
+  ansible.builtin.import_playbook: verify.yml
+  vars:
+    monitoring_agent: alloy
+
+- name: Switch back to beats agent
+  ansible.builtin.import_playbook: install.yml
+  vars:
+    monitoring_agent: beats

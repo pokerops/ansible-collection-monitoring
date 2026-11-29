@@ -37,6 +37,15 @@
             that: monitoring_agent_function != ""
             fail_msg: "monitoring_agent_function parameter is required"
 
+    - name: Verify Alloy probes
+      ansible.builtin.assert:
+        that:
+          - item.name is defined and item.name | length > 0
+          - item.address is defined and item.address | length > 0
+          - item.type | default('') in ['http', 'tcp', 'icmp']
+        fail_msg: "monitoring_alloy_probes entries require a name, an address and a type of http, tcp or icmp"
+      loop: "{{ monitoring_alloy_probes }}"
+
     - name: Install Alloy agent
       when: ansible_facts.os_family == "Debian"
       block:
@@ -64,6 +73,8 @@
         alloy_remote_write_port: "{{ monitoring_vector_alloy_port }}"
         alloy_scrape_interval: "{{ monitoring_alloy_scrape_interval }}"
         alloy_process_enable: "{{ monitoring_alloy_process_enable }}"
+        alloy_probes: "{{ monitoring_alloy_probes }}"
+        alloy_probe_interval: "{{ monitoring_alloy_probe_interval }}"
         alloy_location: "{{ monitoring_agent_location }}"
         alloy_environment: "{{ monitoring_agent_environment }}"
         alloy_function: "{{ monitoring_agent_function }}"

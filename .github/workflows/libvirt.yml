@@ -23,6 +23,7 @@ jobs:
         scenario:
           - beats
           - alloy
+          - migrate
     env:
       MOLECULE_LOGDIR: "/tmp/logs"
     steps:

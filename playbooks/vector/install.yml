@@ -33,6 +33,27 @@
             that: monitoring_elasticsearch_password != ""
             fail_msg: "monitoring_elasticsearch_password parameter is required"
 
+    # Alloy only writes to the local Vector, so a host without remote destinations collects
+    # data that goes nowhere
+    - name: Verify Vector alloy remote endpoints
+      when: monitoring_agent == 'alloy'
+      block:
+        - name: Verify remote endpoint parameters
+          ansible.builtin.assert:
+            that: lookup('ansible.builtin.vars', item) | length > 0
+            fail_msg: "{{ item }} parameter is required when monitoring_agent is alloy"
+          loop:
+            - monitoring_metrics_endpoint
+            - monitoring_logging_endpoint
+
+        - name: Verify remote buffer mode
+          ansible.builtin.assert:
+            that: lookup('ansible.builtin.vars', item) in ['drop_newest', 'block']
+            fail_msg: "{{ item }} must be one of drop_newest, block"
+          loop:
+            - monitoring_metrics_buffer_when_full
+            - monitoring_logging_buffer_when_full
+
     - name: Set Vector default facts
       ansible.builtin.set_fact:
         _map_join: "nephelaiio.plugins.map_join"
@@ -121,6 +142,9 @@
       vars:
         vector_output_file_enable: "{{ monitoring_vector_output_file_enable }}"
         vector_alloy_port: "{{ monitoring_vector_alloy_port }}"
+        vector_metrics_endpoint: "{{ monitoring_metrics_endpoint }}"
+        vector_buffer_size: "{{ monitoring_metrics_buffer_size }}"
+        vector_buffer_when_full: "{{ monitoring_metrics_buffer_when_full }}"
       when: monitoring_agent == 'alloy'
       notify: vector_reload
 

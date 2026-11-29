@@ -3,6 +3,9 @@
 # values that appear inside transforms matter, the rest need to render
 vector_output_file_enable: true
 vector_alloy_port: 9205
+vector_metrics_endpoint: http://ingestor.test:9090/
+vector_buffer_size: 1073741824
+vector_buffer_when_full: drop_newest
 vector_monitor_script_path: /usr/local/bin/monitor
 beat_elasticsearch_hosts: []
 beat_elasticsearch_username: test
