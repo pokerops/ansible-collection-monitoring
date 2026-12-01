@@ -91,6 +91,17 @@ provisioner:
           monitoring_agent_location: "local"
           monitoring_agent_environment: "molecule"
           monitoring_agent_function: "test"
+          # The log samples created by verify belong to the syslog group
+          monitoring_logging_groups: [adm, syslog]
+          monitoring_logging_sources:
+            - name: mongodb
+              format: mongodb
+              paths:
+                - "/var/log/mongodb/mongod.log"
+            - name: mysqlrouter
+              format: mysqlrouter
+              paths:
+                - "/var/log/mysqlrouter/mysqlrouter.log"
           monitoring_elasticsearch_hosts: []
           monitoring_elasticsearch_username: "elasticsearch"
           monitoring_elasticsearch_password: "elasticsearch"

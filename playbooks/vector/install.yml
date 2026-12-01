@@ -6,7 +6,7 @@
     - pokerops.monitoring.monitoring
   tasks:
     - name: Verify Vector install params
-      when: monitoring_elasticsearch_hosts | length > 0
+      when: monitoring_elasticsearch_hosts | length > 0 and monitoring_agent != 'alloy'
       block:
         - name: Verify agent location parameter
           ansible.builtin.assert:
@@ -148,6 +148,52 @@
       when: monitoring_agent == 'alloy'
       notify: vector_reload
 
+    - name: Verify Vector log sources
+      ansible.builtin.assert:
+        that:
+          - item.name is defined and item.name is match('^[a-z0-9_]+$')
+          - item.paths is defined and item.paths | length > 0
+          - item.format | default('text') in ['text', 'mongodb', 'mysqlrouter']
+        fail_msg: "monitoring_logging_sources entries require a name of [a-z0-9_], paths and a format of text, mongodb or mysqlrouter: {{ item }}"
+      loop: "{{ monitoring_logging_conf_sources }}"
+      loop_control:
+        label: "{{ item.name | default(item) }}"
+      when: monitoring_agent == 'alloy'
+
+    - name: Destroy Vector log collection configuration
+      ansible.builtin.file:
+        path: "{{ monitoring_vector_conf_path }}/logs.yaml"
+        state: absent
+      when: monitoring_agent != 'alloy' or monitoring_logging_conf_sources | length == 0
+      notify: vector_reload
+
+    - name: Deploy Vector log collection configuration
+      ansible.builtin.template:
+        src: logs.yaml.j2
+        dest: "{{ monitoring_vector_conf_path }}/logs.yaml"
+        owner: vector
+        group: vector
+        mode: "0640"
+      vars:
+        vector_output_file_enable: "{{ monitoring_vector_output_file_enable }}"
+        vector_logging_sources: "{{ monitoring_logging_conf_sources }}"
+        vector_logging_endpoint: "{{ monitoring_logging_endpoint }}"
+        vector_logging_location: "{{ monitoring_agent_location }}"
+        vector_logging_environment: "{{ monitoring_agent_environment }}"
+        vector_logging_function: "{{ monitoring_agent_function }}"
+        vector_buffer_size: "{{ monitoring_logging_buffer_size }}"
+        vector_buffer_when_full: "{{ monitoring_logging_buffer_when_full }}"
+      when: monitoring_agent == 'alloy' and monitoring_logging_conf_sources | length > 0
+      notify: vector_reload
+
+    - name: Grant Vector read access to log files
+      ansible.builtin.user:
+        name: vector
+        groups: "{{ monitoring_logging_groups }}"
+        append: true
+      when: monitoring_agent == 'alloy'
+      notify: vector_restart
+
     - name: Destroy Vector beat monitor configuration
       ansible.builtin.file:
         path: "{{ monitoring_vector_conf_path }}/{{ item.name }}.yaml"
@@ -181,7 +227,8 @@
 
     - name: Deploy Vector ntp monitor configuration
       ansible.builtin.template:
-        src: ntp.yaml.j2
+        # Alloy hosts forward the offset as a metric, beats hosts ship the event to elasticsearch
+        src: "ntp.{{ monitoring_agent }}.yaml.j2"
         dest: "{{ monitoring_vector_conf_path }}/ntp.yaml"
         owner: vector
         group: vector
@@ -194,7 +241,11 @@
         vector_ntp_location: "{{ monitoring_agent_location }}"
         vector_ntp_environment: "{{ monitoring_agent_environment }}"
         vector_ntp_function: "{{ monitoring_agent_function }}"
-        beat_elasticsearch_hosts: "{{ monitoring_elasticsearch_hosts }}"
+        vector_ntp_peer: "{{ monitoring_vector_ntp_peer }}"
+        vector_metrics_endpoint: "{{ monitoring_metrics_endpoint }}"
+        vector_buffer_size: "{{ monitoring_metrics_buffer_size }}"
+        vector_buffer_when_full: "{{ monitoring_metrics_buffer_when_full }}"
+        beat_elasticsearch_hosts: "{{ [] if monitoring_agent == 'alloy' else monitoring_elasticsearch_hosts }}"
         beat_elasticsearch_username: "{{ monitoring_elasticsearch_username }}"
         beat_elasticsearch_password: "{{ monitoring_elasticsearch_password }}"
         beat_elasticsearch_index: "{{ item.index }}"
@@ -222,7 +273,10 @@
         vector_filesystem_environment: "{{ monitoring_agent_environment }}"
         vector_filesystem_function: "{{ monitoring_agent_function }}"
         vector_filesystem_checks: "{{ monitoring_filesystem_checks }}"
-        beat_elasticsearch_hosts: "{{ monitoring_elasticsearch_hosts }}"
+        vector_metrics_endpoint: "{{ monitoring_metrics_endpoint if monitoring_agent == 'alloy' else '' }}"
+        vector_buffer_size: "{{ monitoring_metrics_buffer_size }}"
+        vector_buffer_when_full: "{{ monitoring_metrics_buffer_when_full }}"
+        beat_elasticsearch_hosts: "{{ [] if monitoring_agent == 'alloy' else monitoring_elasticsearch_hosts }}"
         beat_elasticsearch_username: "{{ monitoring_elasticsearch_username }}"
         beat_elasticsearch_password: "{{ monitoring_elasticsearch_password }}"
       when: monitoring_filesystem_checks | length > 0
@@ -317,7 +371,10 @@
             vector_rabbitmq_function: "{{ monitoring_agent_function }}"
             vector_rabbitmq_checks: "{{ monitoring_rabbitmq_settings }}"
             vector_rabbitmq_heartbeat: "{{ monitoring_vector_rabbitmq_heartbeat }}"
-            beat_elasticsearch_hosts: "{{ monitoring_elasticsearch_hosts }}"
+            vector_logging_endpoint: "{{ monitoring_logging_endpoint if monitoring_agent == 'alloy' else '' }}"
+            vector_buffer_size: "{{ monitoring_logging_buffer_size }}"
+            vector_buffer_when_full: "{{ monitoring_logging_buffer_when_full }}"
+            beat_elasticsearch_hosts: "{{ [] if monitoring_agent == 'alloy' else monitoring_elasticsearch_hosts }}"
             beat_elasticsearch_username: "{{ monitoring_elasticsearch_username }}"
             beat_elasticsearch_password: "{{ monitoring_elasticsearch_password }}"
           notify: vector_reload
@@ -353,6 +410,12 @@
         enabled: true
 
   handlers:
+    - name: Restart Vector
+      ansible.builtin.service:
+        name: vector
+        state: restarted
+      listen: vector_restart
+
     - name: Reload systemd
       ansible.builtin.systemd:
         daemon_reload: true

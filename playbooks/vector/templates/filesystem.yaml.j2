@@ -48,7 +48,39 @@ transforms:
       # Convert server_time to ISO8601 format
       .@timestamp = parse_timestamp!(.timestamp, format: "%+")
 
+{% if vector_metrics_endpoint | default('') | length > 0 %}
+  # Only the number of matching files is a metric, the file list is unbounded and stays in the event
+  filesystem_counted:
+    type: "filter"
+    inputs: ["filesystem_data"]
+    condition: "exists(.filesystem.count)"
+
+  filesystem_metrics:
+    type: "log_to_metric"
+    inputs: ["filesystem_counted"]
+    metrics:
+      - type: "gauge"
+        field: "filesystem.count"
+        name: "filesystem_files_count"
+        tags:
+          instance: "{{ '{{ host.name }}' }}"
+          path: "{{ '{{ filesystem.path }}' }}"
+          location: "{{ '{{ fields.location }}' }}"
+          environment: "{{ '{{ fields.environment }}' }}"
+          function: "{{ '{{ fields.function }}' }}"
+{% endif %}
+
 sinks:
+{% if vector_metrics_endpoint | default('') | length > 0 %}
+  filesystem_remote:
+    type: "prometheus_remote_write"
+    inputs: ["filesystem_metrics"]
+    endpoint: "{{ vector_metrics_endpoint }}"
+    buffer:
+      type: "disk"
+      max_size: {{ vector_buffer_size }}
+      when_full: "{{ vector_buffer_when_full }}"
+{% endif %}
 {% if beat_elasticsearch_hosts | length > 0 %}
   filesystem_elasticsearch:
     type: "elasticsearch"

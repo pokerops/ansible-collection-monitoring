@@ -75,33 +75,8 @@
           ansible.builtin.command: truncate -s 0 /var/log/vector/filebeat.log
           changed_when: true
 
-        - name: Create log paths
-          ansible.builtin.file:
-            path: "{{ item }}"
-            state: directory
-            mode: "0755"
-          loop:
-            - "/var/log/mongodb"
-            - "/var/log/mysqlrouter"
-
-        - name: Create log samples
-          ansible.builtin.template:
-            src: "{{ item.name }}.j2.log"
-            dest: "{{ item.path }}"
-            owner: root
-            group: syslog
-            mode: "0640"
-          vars:
-            _ansible_date: "{{ ansible_date_time }}"
-          loop_control:
-            label: "{{ item.path }}"
-          loop:
-            - name: mongod
-              path: /var/log/mongodb/mongod.log
-              date: "{{ _ansible_date.iso8601 }}"
-            - name: mysqlrouter
-              path: /var/log/mysqlrouter/mysqlrouter.log
-              date: "{{ _ansible_date.date }} {{ _ansible_date.time }}"
+        - name: Prepare log samples
+          ansible.builtin.include_tasks: tasks/log_samples.yml
 
         - name: Pause for 15 seconds to allow beats to send data
           ansible.builtin.pause:
@@ -249,7 +224,8 @@
         - name: Verify alloy icmp probes
           ansible.builtin.assert:
             that: monitoring_alloy_probes | selectattr('type', 'equalto', 'icmp') | list | length > 0
-            fail_msg: "alloy scenario must configure an icmp probe"
+            fail_msg: "alloy probes are configured without an icmp probe"
+          when: monitoring_alloy_probes | default([]) | length > 0
 
         - name: Verify alloy uptime probes
           ansible.builtin.assert:
@@ -261,6 +237,92 @@
             _success: "{{ alloy_events | selectattr('name', 'equalto', 'probe_success') | list }}"
             _up: "{{ _success | selectattr('gauge.value', 'equalto', 1) | map(attribute='tags.instance') | unique | list }}"
           when: monitoring_alloy_probes | default([]) | length > 0
+
+        # Vector reads the samples from the beginning as soon as it discovers the files, so the
+        # collected events are cleared first and the samples written after
+        - name: Truncate alloy log events
+          ansible.builtin.command: truncate -c -s 0 /var/log/vector/logs.log
+          changed_when: true
+
+        - name: Prepare log samples
+          ansible.builtin.include_tasks: tasks/log_samples.yml
+
+        - name: Pause for 15 seconds to allow vector to collect logs
+          ansible.builtin.pause:
+            seconds: 15
+
+        - name: Slurp alloy log events
+          ansible.builtin.slurp:
+            src: /var/log/vector/logs.log
+          register: alloy_logs_file
+
+        - name: Decode alloy log events
+          ansible.builtin.set_fact:
+            alloy_log_events: "{{ _event_lines | map('from_json') }}"
+          vars:
+            _event_lines: "{{ alloy_logs_file.content | b64decode | split('\n') | reject('equalto', '') }}"
+
+        - name: Verify alloy mysqlrouter log ingest
+          ansible.builtin.assert:
+            that:
+              - _mysqlrouter | length > 0
+              - _mysqlrouter | rejectattr('mysqlrouter.type', 'defined') | length == 0
+              - _mysqlrouter | rejectattr('mysqlrouter.level', 'defined') | length == 0
+              - _mysqlrouter | rejectattr('mysqlrouter.thread_id', 'defined') | length == 0
+            fail_msg: "mysqlrouter events missing or unparsed in {{ alloy_log_events | length }} log events"
+          vars:
+            _mysqlrouter: "{{ alloy_log_events | selectattr('log.file.path', 'equalto', '/var/log/mysqlrouter/mysqlrouter.log') | list }}"
+
+        - name: Verify alloy mongodb log ingest
+          ansible.builtin.assert:
+            that:
+              - _mongodb | length > 0
+              - _mongodb | rejectattr('mongodb.severity', 'defined') | length == 0
+              - _mongodb | rejectattr('mongodb.log_id', 'defined') | length == 0
+              - _mongodb | rejectattr('mongodb.context', 'defined') | length == 0
+              - _mongodb | rejectattr('mongodb.message', 'defined') | length == 0
+              - _mongodb | rejectattr('mongodb.component', 'defined') | length == 0
+            fail_msg: "mongodb events missing or unparsed in {{ alloy_log_events | length }} log events"
+          vars:
+            _mongodb: "{{ alloy_log_events | selectattr('log.file.path', 'equalto', '/var/log/mongodb/mongod.log') | list }}"
+
+        - name: Verify alloy log labels
+          ansible.builtin.assert:
+            that:
+              - _fields.location == monitoring_agent_location
+              - _fields.environment == monitoring_agent_environment
+              - _fields.function == monitoring_agent_function
+            fail_msg: "alloy log events are missing the agent location, environment or function labels"
+          vars:
+            _fields: "{{ (alloy_log_events | first).fields }}"
+
+    # The ntp offset is forwarded as a metric on alloy hosts, which is what the file sink receives
+    - name: Verify alloy ntp metric
+      when: monitoring_agent == 'alloy'
+      block:
+        - name: Wait for the ntp offset to reach the Vector log file
+          ansible.builtin.wait_for:
+            path: /var/log/vector/ntp.log
+            search_regex: ntp_peer_offset_seconds
+            timeout: 180
+
+        - name: Slurp ntp events
+          ansible.builtin.slurp:
+            src: /var/log/vector/ntp.log
+          register: ntp_process_log
+
+        - name: Verify ntp offset metric
+          ansible.builtin.assert:
+            that:
+              - _ntp | length > 0
+              - _ntp | map(attribute='kind') | unique | list == ['absolute']
+              - _ntp | rejectattr('tags.peer', 'defined') | length == 0
+              - _ntp | rejectattr('tags.instance', 'defined') | length == 0
+              - _ntp | map(attribute='tags.function') | unique | list == [monitoring_agent_function]
+            fail_msg: "ntp offset metric missing or unlabelled in {{ ntp_process_log.content | b64decode }}"
+          vars:
+            _lines: "{{ ntp_process_log.content | b64decode | split('\n') | reject('equalto', '') }}"
+            _ntp: "{{ _lines | map('from_json') | selectattr('name', 'equalto', 'ntp_peer_offset_seconds') | list }}"
 
     - name: Slurp filesystem events
       ansible.builtin.slurp:
@@ -408,6 +470,18 @@
             that:
               - _matches | length == _monitoring_rabbitmq_checks | length
             fail_msg: "Expected {{ _monitoring_rabbitmq_checks | length }} Vector event(s) matching the published message, found {{ _matches | length }}"
+
+        - name: Verify rabbitmq common log fields
+          ansible.builtin.assert:
+            that:
+              - item.node | length > 0
+              - item.log_format == 'json'
+              - item.level == 'info'
+              - item.msg == _rabbitmq_message.text
+            fail_msg: "rabbitmq event is missing the common log fields: {{ item }}"
+          loop: "{{ rabbitmq_events | selectattr('text', 'defined') | selectattr('date', 'equalto', _rabbitmq_message.date) | list }}"
+          loop_control:
+            label: "{{ item.date }}"
           vars:
             _matches: >-
               {{ rabbitmq_events

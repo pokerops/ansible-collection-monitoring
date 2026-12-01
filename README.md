@@ -156,6 +156,9 @@ The install playbooks uninstall the other agent from hosts that switch, so runni
 | `monitoring_metrics_buffer_when_full` | `drop_newest`        | When the metrics buffer is full, `drop_newest` or `block`      |
 | `monitoring_logging_buffer_size`  | `1073741824`             | Disk buffer in bytes for logs not yet delivered                |
 | `monitoring_logging_buffer_when_full` | `drop_newest`        | When the logs buffer is full, `drop_newest` or `block`         |
+| `monitoring_logging_sources`      | `[]`                     | Log files collected by Vector (`name`, `paths`, optional `format` and `multiline_start`) |
+| `monitoring_logging_sources_system` | syslog, auth, kern and apt history | System log sources collected in addition to `monitoring_logging_sources` |
+| `monitoring_logging_groups`       | `[adm]`                  | Groups the `vector` user joins to read log files               |
 | `monitoring_vector_alloy_port`    | `9205`                   | Local Vector port that receives Alloy remote write requests    |
 
 Alloy replaces Heartbeat uptime checks with the blackbox exporter, which reports `probe_success`, `probe_duration_seconds` and `probe_http_status_code` per probe, labelled with the probe name as `instance`:
@@ -169,6 +172,28 @@ monitoring_alloy_probes:
     type: tcp
     address: db.example.com:5432
 ```
+
+Logs on `alloy` hosts are collected by Vector itself, which replaces the Filebeat inputs. Each entry in `monitoring_logging_sources` becomes a file source, with the optional `format` (`mongodb` or `mysqlrouter`, otherwise plain text) selecting the same parsing the beats pipeline applies, and `multiline_start` a pattern that marks the first line of each event. Events carry the same `log.file.path`, `host.name` and `fields.{location,environment,function}` as beats events and are sent to `monitoring_logging_endpoint`. The `vector` user is added to `monitoring_logging_groups` so it can read the files; add the groups owning your log files there. PostgreSQL logs have no Vector parser yet and are collected as text.
+
+```yaml
+monitoring_logging_sources:
+  - name: mongodb
+    format: mongodb
+    paths: [/var/log/mongodb/mongod.log]
+```
+
+### Remote destinations
+
+On `alloy` hosts the Vector pipelines are routed by signal, and the Elasticsearch sinks are never rendered:
+
+| Data                                   | Destination                  | Notes                                                              |
+| -------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| Alloy host metrics and probes          | `monitoring_metrics_endpoint` | Prometheus remote write                                            |
+| NTP offset                             | `monitoring_metrics_endpoint` | `ntp_peer_offset_seconds` gauge, from `monitor ntp drift --output prometheus` |
+| Filesystem checks                      | `monitoring_metrics_endpoint` | `filesystem_files_count` gauge per check path, the file list is not exported |
+| Log files and RabbitMQ messages        | `monitoring_logging_endpoint` | Vector native protocol                                              |
+
+Every monitor and log event carries the common fields `node`, `log_format`, `level` and `msg`, the same ones `pokerops.rke2` ships. `monitor ntp drift` prints a json event by default and a prometheus gauge with `--output prometheus`.
 
 ICMP probes use unprivileged ICMP sockets, which need the Alloy service group to be within `net.ipv4.ping_group_range` (the default on current Ubuntu releases).
 

@@ -1,0 +1,28 @@
+---
+- name: Create log paths
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "/var/log/mongodb"
+    - "/var/log/mysqlrouter"
+
+- name: Create log samples
+  ansible.builtin.template:
+    src: "{{ item.name }}.j2.log"
+    dest: "{{ item.path }}"
+    owner: root
+    group: syslog
+    mode: "0640"
+  vars:
+    _ansible_date: "{{ ansible_date_time }}"
+  loop_control:
+    label: "{{ item.path }}"
+  loop:
+    - name: mongod
+      path: /var/log/mongodb/mongod.log
+      date: "{{ _ansible_date.iso8601 }}"
+    - name: mysqlrouter
+      path: /var/log/mysqlrouter/mysqlrouter.log
+      date: "{{ _ansible_date.date }} {{ _ansible_date.time }}"

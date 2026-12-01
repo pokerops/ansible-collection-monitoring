@@ -4,6 +4,20 @@
 vector_output_file_enable: true
 vector_alloy_port: 9205
 vector_metrics_endpoint: http://ingestor.test:9090/
+vector_logging_endpoint: ingestor.test:8989
+vector_logging_location: test-location
+vector_logging_environment: test-environment
+vector_logging_function: test-function
+vector_logging_sources:
+  - name: mongodb
+    format: mongodb
+    paths: [/var/log/mongodb/mongod.log]
+  - name: mysqlrouter
+    format: mysqlrouter
+    paths: [/var/log/mysqlrouter/mysqlrouter.log]
+  - name: packages
+    paths: [/var/log/apt/history.log]
+    multiline_start: "^Start-Date: "
 vector_buffer_size: 1073741824
 vector_buffer_when_full: drop_newest
 vector_monitor_script_path: /usr/local/bin/monitor
@@ -11,6 +25,7 @@ beat_elasticsearch_hosts: []
 beat_elasticsearch_username: test
 beat_elasticsearch_password: test
 vector_ntp_interval: 60
+vector_ntp_peer: time.test
 vector_ntp_index: ntp
 vector_ntp_location: test-location
 vector_ntp_environment: test-environment

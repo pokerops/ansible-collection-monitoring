@@ -1,0 +1,121 @@
+---
+tests:
+  - name: logs events carry the file, host and agent labels
+    inputs:
+      - insert_at: logs_packages_data
+        type: log
+        log_fields:
+          file: /var/log/apt/history.log
+          host: server-01
+          message: "Start-Date: 2026-11-22  15:34:16"
+          timestamp: "2026-11-22T15:34:17Z"
+    outputs:
+      - extract_from: logs_packages_data
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.@timestamp, .timestamp)
+              assert_eq!(.log.file.path, "/var/log/apt/history.log")
+              assert_eq!(.host.name, "server-01")
+              assert_eq!(.agent.hostname, "server-01")
+              assert_eq!(.fields.location, "test-location")
+              assert_eq!(.fields.environment, "test-environment")
+              assert_eq!(.fields.function, "test-function")
+              assert!(!exists(.file))
+              assert_eq!(.message, "Start-Date: 2026-11-22  15:34:16")
+              assert_eq!(.node, "server-01")
+              assert_eq!(.log_format, "text")
+              assert_eq!(.level, "unknown")
+              assert_eq!(.msg, "Start-Date: 2026-11-22  15:34:16")
+
+  - name: logs mongodb events are parsed from the json log line
+    inputs:
+      - insert_at: logs_mongodb_data
+        type: log
+        log_fields:
+          file: /var/log/mongodb/mongod.log
+          host: server-01
+          message: >-
+            {"t":{"$date":"2026-11-22T15:34:16Z"},"s":"I","c":"NETWORK","id":10001,
+            "ctx":"listener","msg":"Connection accepted","attr":{"remote":"10.0.0.1:12345"}}
+    outputs:
+      - extract_from: logs_mongodb_data
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(format_timestamp!(.mongodb.timestamp, "%+"), "2026-11-22T15:34:16+00:00")
+              assert_eq!(.mongodb.severity, "I")
+              assert_eq!(.mongodb.component, "NETWORK")
+              assert_eq!(.mongodb.log_id, 10001)
+              assert_eq!(.mongodb.context, "listener")
+              assert_eq!(.mongodb.message, "Connection accepted")
+              assert_eq!(.mongodb.attributes.remote, "10.0.0.1:12345")
+              assert_eq!(.log_format, "json")
+              assert_eq!(.level, "info")
+              assert_eq!(.msg, "Connection accepted")
+              assert!(!exists(.message))
+              assert!(!exists(.vectortemp))
+
+  - name: logs mongodb events with malformed json are dropped
+    inputs:
+      - insert_at: logs_mongodb_data
+        type: log
+        log_fields:
+          file: /var/log/mongodb/mongod.log
+          host: server-01
+          message: "not json"
+    no_outputs_from: [logs_mongodb_data]
+
+  - name: logs mysqlrouter events are parsed with grok
+    inputs:
+      - insert_at: logs_mysqlrouter_data
+        type: log
+        log_fields:
+          file: /var/log/mysqlrouter/mysqlrouter.log
+          host: server-01
+          message: "2026-11-22 15:34:16 routing INFO [7f1c] listening on 0.0.0.0:6446"
+    outputs:
+      - extract_from: logs_mysqlrouter_data
+        conditions:
+          - type: vrl
+            source: |
+              assert!(is_timestamp(.mysqlrouter.timestamp))
+              assert_eq!(.mysqlrouter.type, "routing")
+              assert_eq!(.mysqlrouter.level, "INFO")
+              assert_eq!(.mysqlrouter.thread_id, "7f1c")
+              assert_eq!(.mysqlrouter.message, "listening on 0.0.0.0:6446")
+              assert_eq!(.log_format, "text")
+              assert_eq!(.level, "info")
+              assert_eq!(.msg, "listening on 0.0.0.0:6446")
+              assert!(!exists(.message))
+
+  - name: logs mongodb severities map to common levels
+    inputs:
+      - insert_at: logs_mongodb_data
+        type: log
+        log_fields:
+          file: /var/log/mongodb/mongod.log
+          host: server-01
+          message: '{"t":{"$date":"2026-11-22T15:34:16Z"},"s":"E","c":"STORAGE","id":1,"ctx":"main","msg":"disk failure"}'
+    outputs:
+      - extract_from: logs_mongodb_data
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.level, "error")
+              assert_eq!(.msg, "disk failure")
+
+  - name: logs mysqlrouter warnings map to the warn level
+    inputs:
+      - insert_at: logs_mysqlrouter_data
+        type: log
+        log_fields:
+          file: /var/log/mysqlrouter/mysqlrouter.log
+          host: server-01
+          message: "2026-11-22 15:34:16 routing WARNING [7f1c] connection refused"
+    outputs:
+      - extract_from: logs_mysqlrouter_data
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.level, "warn")

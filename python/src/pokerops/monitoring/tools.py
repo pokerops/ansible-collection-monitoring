@@ -12,6 +12,8 @@ def metadata(
     function: str,
     log_id: str,
     timestamp: Optional[datetime.datetime] = None,
+    level: str = "info",
+    msg: str = "",
 ) -> Fields:
     if timestamp is None:
         timestamp = datetime.datetime.now(datetime.timezone.utc)
@@ -22,5 +24,7 @@ def metadata(
     environment_field: Field = {} if environment == "" else {"environment": environment}
     function_field: Field = {} if function == "" else {"function": function}
     fields_field: Fields = {"fields": {**log_field, **location_field, **environment_field, **function_field}}
-    _metadata = {**timestamp_field, **host_field, **fields_field}
+    # Common fields carried by every shipped log event, so monitors can be queried like any other log
+    common_field: Field = {"node": platform.node(), "log_format": "json", "level": level, "msg": msg}
+    _metadata = {**timestamp_field, **host_field, **fields_field, **common_field}
     return _metadata

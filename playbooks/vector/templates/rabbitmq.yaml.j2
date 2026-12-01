@@ -54,8 +54,26 @@ transforms:
       .fields.environment = "{{ vector_rabbitmq_environment}}"
       .fields.function = "{{ vector_rabbitmq_function }}"
       del(.message)
+      # Common fields carried by every shipped log event
+      .node = get_hostname!()
+      .log_format = "json"
+      .level = downcase(string(.level) ?? "info")
+      .msg = string(.msg) ?? string(.body) ?? string(.text) ?? "rabbitmq message"
 
 sinks:
+  {% if vector_logging_endpoint | default('') | length > 0 -%}
+  rabbitmq_remote:
+    type: "vector"
+    inputs: ["rabbitmq_data"]
+    address: "{{ vector_logging_endpoint if '://' in vector_logging_endpoint else 'http://' ~ vector_logging_endpoint }}"
+    version: "2"
+    healthcheck:
+      enabled: false # the remote may not be up when the pipeline is first applied
+    buffer:
+      type: "disk"
+      max_size: {{ vector_buffer_size }}
+      when_full: "{{ vector_buffer_when_full }}"
+  {% endif -%}
   {% if beat_elasticsearch_hosts | length > 0 -%}
   rabbitmq_elasticsearch:
     type: "elasticsearch"

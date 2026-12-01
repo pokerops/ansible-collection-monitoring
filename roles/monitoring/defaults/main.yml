@@ -6,7 +6,7 @@ monitoring_agent: beats #  alloy | beats
 
 monitoring_script_venv: /opt/pokerops
 monitoring_script_repo_url: "https://github.com/pokerops/ansible-collection-monitoring.git"
-monitoring_script_repo_version: "0.2.5"
+monitoring_script_repo_version: "0.2.6"
 monitoring_script_package: "" #  optional path for local wheel build, overrides monitoring_script_repo_url when set
 monitoring_script_path: /usr/local/bin/monitor
 
@@ -47,6 +47,24 @@ monitoring_filesystem_checks: []
 monitoring_rabbitmq_checks: {}
 
 # legacy mode variables
+# Log files collected by Vector on alloy hosts, the equivalent of the filebeat inputs. Each source has
+# a name, a list of paths, an optional format (mongodb, mysqlrouter or text, the default) and an optional
+# multiline_start pattern that marks the first line of each event
+monitoring_logging_sources: []
+monitoring_logging_sources_system:
+  - name: system
+    paths:
+      - /var/log/syslog
+      - /var/log/auth.log
+      - /var/log/kern.log
+  - name: packages
+    paths:
+      - /var/log/apt/history.log
+    multiline_start: "^Start-Date: "
+monitoring_logging_conf_sources: "{{ monitoring_logging_sources + monitoring_logging_sources_system }}"
+# Groups the vector user joins on alloy hosts to read the log files
+monitoring_logging_groups: [adm]
+
 monitoring_legacy_enable: false
 monitoring_beat_configs:
   - name: filebeat

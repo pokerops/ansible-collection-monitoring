@@ -59,7 +59,25 @@ tests:
               assert_eq!(.fields.location, "test-location")
               assert_eq!(.fields.environment, "test-environment")
               assert_eq!(.fields.function, "test-function")
+              assert_eq!(.log_format, "json")
+              assert_eq!(.level, "info")
+              assert_eq!(.msg, "hello")
+              assert!(is_string(.node))
               assert!(!exists(.message))
+
+  - name: rabbitmq messages keep their own level and message
+    inputs:
+      - insert_at: rabbitmq_data
+        type: log
+        log_fields:
+          message: '{"level":"WARN","msg":"queue is filling","body":"hello"}'
+    outputs:
+      - extract_from: rabbitmq_data
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.level, "warn")
+              assert_eq!(.msg, "queue is filling")
 
   - name: rabbitmq messages without a timestamp get the current time
     inputs:
@@ -83,3 +101,71 @@ tests:
           message: "not json"
     no_outputs_from:
       - rabbitmq_data
+
+  - name: ntp prometheus samples become labelled gauges
+    inputs:
+      - insert_at: ntp_metrics_parsed
+        type: log
+        log_fields:
+          message: 'ntp_peer_offset_seconds{instance="server-01",peer="time.test",location="l",environment="e",function="f"} 0.0123'
+    outputs:
+      - extract_from: ntp_metrics_parsed
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.value, 0.0123)
+              assert_eq!(.labels.peer, "time.test")
+      - extract_from: ntp_metrics
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.name, "ntp_peer_offset_seconds")
+              assert_eq!(.tags.instance, "server-01")
+              assert_eq!(.tags.peer, "time.test")
+              assert_eq!(.tags.location, "l")
+              assert_eq!(.tags.environment, "e")
+              assert_eq!(.tags.function, "f")
+
+  - name: ntp prometheus comment lines carry no sample
+    inputs:
+      - insert_at: ntp_metrics_parsed
+        type: log
+        log_fields:
+          message: "# TYPE ntp_peer_offset_seconds gauge"
+    no_outputs_from:
+      - ntp_metrics
+
+  - name: filesystem file counts become labelled gauges
+    inputs:
+      - insert_at: filesystem_counted
+        type: log
+        log_fields:
+          host:
+            name: server-01
+          fields:
+            location: l
+            environment: e
+            function: f
+          filesystem:
+            path: /var/lib/test
+            count: 3
+    outputs:
+      - extract_from: filesystem_metrics
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.name, "filesystem_files_count")
+              assert_eq!(.tags.path, "/var/lib/test")
+              assert_eq!(.tags.instance, "server-01")
+              assert_eq!(.tags.function, "f")
+
+  - name: filesystem scan errors are not counted
+    inputs:
+      - insert_at: filesystem_counted
+        type: log
+        log_fields:
+          filesystem:
+            path: /var/lib/test
+            error: "find command failed"
+    no_outputs_from:
+      - filesystem_metrics

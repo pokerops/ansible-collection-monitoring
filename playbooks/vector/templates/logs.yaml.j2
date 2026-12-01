@@ -1,0 +1,124 @@
+---
+# Managed by ansible
+# Log collection for hosts using the alloy agent, the Vector equivalent of the filebeat inputs.
+# The mongodb and mysqlrouter parsing mirrors filebeat.yaml.j2
+sources:
+{% for source in vector_logging_sources %}
+  logs_{{ source.name }}_file:
+    type: "file"
+    include:
+{% for path in source.paths %}
+      - "{{ path }}"
+{% endfor %}
+{% if source.multiline_start is defined %}
+    multiline:
+      start_pattern: '{{ source.multiline_start }}'
+      mode: "halt_before"
+      condition_pattern: '{{ source.multiline_start }}'
+      timeout_ms: 1000
+{% endif %}
+{% endfor %}
+
+transforms:
+{% for source in vector_logging_sources %}
+  logs_{{ source.name }}_data:
+    type: "remap"
+    drop_on_error: true
+    inputs: ["logs_{{ source.name }}_file"]
+    source: |
+      .@timestamp = .timestamp
+      .log.file.path = del(.file)
+      .host.name = del(.host)
+      .agent.hostname = .host.name
+      # Common fields carried by every shipped log event
+      .node = .host.name
+      .log_format = "text"
+      .level = "unknown"
+      .msg = string!(.message)
+      .fields.location = "{{ vector_logging_location }}"
+      .fields.environment = "{{ vector_logging_environment }}"
+      .fields.function = "{{ vector_logging_function }}"
+{% if source.format | default('text') == 'mongodb' %}
+      .vectortemp.message = parse_json!(string!(.message))
+      .mongodb.timestamp = parse_timestamp!(get!(.vectortemp.message.t, ["\u{24}date"]), format: "%+")
+      .mongodb.severity = .vectortemp.message.s
+      .mongodb.component = .vectortemp.message.c
+      .mongodb.log_id = .vectortemp.message.id
+      .mongodb.context = .vectortemp.message.ctx
+      .mongodb.message = .vectortemp.message.msg
+      .log_format = "json"
+      .msg = string!(.vectortemp.message.msg)
+      .vectortemp.severity = string!(.vectortemp.message.s)
+      if .vectortemp.severity == "F" {
+        .level = "fatal"
+      } else if .vectortemp.severity == "E" {
+        .level = "error"
+      } else if .vectortemp.severity == "W" {
+        .level = "warn"
+      } else if starts_with(.vectortemp.severity, "D") {
+        .level = "debug"
+      } else {
+        .level = "info"
+      }
+      if exists(.vectortemp.message.attr) {
+        .mongodb.attributes = .vectortemp.message.attr
+      }
+      if exists(.vectortemp.message.svc) {
+        .mongodb.service = .vectortemp.message.svc
+      }
+      if exists(.vectortemp.message.tags) {
+        .mongodb.tags = .vectortemp.message.tags
+      }
+      if exists(.vectortemp.message.truncated) {
+        .mongodb.truncated = .vectortemp.message.truncated
+      }
+      if exists(.vectortemp.message.size) {
+        .mongodb.size = .vectortemp.message.size
+      }
+      del(.message)
+      del(.vectortemp)
+{% elif source.format | default('text') == 'mysqlrouter' %}
+      .vectortemp.grok = parse_grok!(
+        string!(.message),
+        "%{DATESTAMP:timestamp} %{DATA:type} %{DATA:level} \\[%{DATA:thread_id}\\] %{GREEDYDATA:message}"
+      )
+      .mysqlrouter.timestamp = parse_timestamp!(.vectortemp.grok.timestamp, format: "%y-%m-%d %H:%M:%S")
+      .mysqlrouter.type = .vectortemp.grok.type
+      .mysqlrouter.level = .vectortemp.grok.level
+      .mysqlrouter.thread_id = .vectortemp.grok.thread_id
+      .mysqlrouter.message = .vectortemp.grok.message
+      .msg = string!(.vectortemp.grok.message)
+      .level = downcase(string!(.vectortemp.grok.level))
+      if .level == "warning" {
+        .level = "warn"
+      }
+      if !includes(["debug", "info", "warn", "error", "fatal"], .level) {
+        .level = "info"
+      }
+      del(.message)
+      del(.vectortemp)
+{% endif %}
+{% endfor %}
+
+sinks:
+{% if vector_logging_endpoint | length > 0 %}
+  logs_remote:
+    type: "vector"
+    inputs: [{% for source in vector_logging_sources %}"logs_{{ source.name }}_data"{% if not loop.last %}, {% endif %}{% endfor %}]
+    address: "{{ vector_logging_endpoint if '://' in vector_logging_endpoint else 'http://' ~ vector_logging_endpoint }}"
+    version: "2"
+    healthcheck:
+      enabled: false # the remote may not be up when the pipeline is first applied
+    buffer:
+      type: "disk"
+      max_size: {{ vector_buffer_size }}
+      when_full: "{{ vector_buffer_when_full }}"
+{% endif %}
+{% if vector_output_file_enable %}
+  logs_file:
+    type: "file"
+    inputs: [{% for source in vector_logging_sources %}"logs_{{ source.name }}_data"{% if not loop.last %}, {% endif %}{% endfor %}]
+    path: "/var/log/vector/logs.log"
+    encoding:
+      codec: "json"
+{% endif %}

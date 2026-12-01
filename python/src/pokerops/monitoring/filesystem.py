@@ -137,6 +137,7 @@ def files(
                 environment=environment,
                 function=function,
                 log_id=log_id,
+                msg=f"{len(file_list)} files found under {path}",
             ),
         }
 
@@ -157,6 +158,8 @@ def files(
             environment=environment,
             function=function,
             log_id=log_id,
+            level="error",
+            msg=error or f"filesystem scan failed for {path}",
         ),
     }
 

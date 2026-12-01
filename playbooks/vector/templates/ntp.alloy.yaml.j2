@@ -1,0 +1,74 @@
+---
+sources:
+  ntp_metrics_check:
+    type: "exec"
+    mode: "scheduled"
+    scheduled:
+      exec_interval_secs: {{ vector_ntp_interval }}
+    decoding:
+      codec: "bytes"
+    framing:
+      method: "newline_delimited"
+    command: [
+      "{{ vector_monitor_script_path }}",
+      "ntp",
+      "drift",
+      "--output",
+      "prometheus",
+      "--peer",
+      "{{ vector_ntp_peer }}",
+      "--location",
+      "{{ vector_ntp_location }}",
+      "--environment",
+      "{{ vector_ntp_environment }}",
+      "--function",
+      "{{ vector_ntp_function }}"
+    ]
+
+transforms:
+  ntp_metrics_parsed:
+    type: "remap"
+    drop_on_error: true
+    inputs: ["ntp_metrics_check"]
+    source: |
+      # Comment lines carry no sample
+      if starts_with(string!(.message), "#") {
+        abort
+      }
+      .parsed = parse_regex!(string!(.message), r'^(?P<name>[a-zA-Z_:][a-zA-Z0-9_:]*)\{(?P<labels>.*)\} (?P<value>\S+)$')
+      .labels = parse_key_value!(.parsed.labels, key_value_delimiter: "=", field_delimiter: ",")
+      .value = to_float!(.parsed.value)
+      del(.parsed)
+
+  ntp_metrics:
+    type: "log_to_metric"
+    inputs: ["ntp_metrics_parsed"]
+    metrics:
+      - type: "gauge"
+        field: "value"
+        name: "ntp_peer_offset_seconds"
+        tags:
+          instance: "{{ '{{ labels.instance }}' }}"
+          peer: "{{ '{{ labels.peer }}' }}"
+          location: "{{ '{{ labels.location }}' }}"
+          environment: "{{ '{{ labels.environment }}' }}"
+          function: "{{ '{{ labels.function }}' }}"
+
+sinks:
+  ntp_metrics_remote:
+    type: "prometheus_remote_write"
+    inputs: ["ntp_metrics"]
+    endpoint: "{{ vector_metrics_endpoint }}"
+    buffer:
+      type: "disk"
+      max_size: {{ vector_buffer_size }}
+      when_full: "{{ vector_buffer_when_full }}"
+{% if vector_output_file_enable %}
+  ntp_metrics_file:
+    type: "file"
+    inputs: ["ntp_metrics"]
+    path: "/var/log/vector/ntp.log"
+    encoding:
+      codec: "json"
+      timestamp_format: "rfc3339"
+{% endif %}
