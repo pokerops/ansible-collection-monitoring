@@ -1,13 +1,30 @@
 ---
 roles:
   - name: nephelaiio.docker
+    src: https://github.com/nephelaiio/ansible-role-docker.git
+    scm: git
+    version: 7.0.0
 collections:
   - name: pokerops.monitoring
     source: .
     type: dir
   - name: pokerops.rke2
+    type: git
+    source: https://github.com/pokerops/ansible-collection-rke2.git
+    version: 0.12.14
   - name: nephelaiio.plugins
+    type: git
+    source: https://github.com/nephelaiio/ansible-collection-plugins.git
+    version: 0.1.7
   - name: nephelaiio.libvirt
-  - name: ansible.utils
+    type: git
+    source: https://github.com/nephelaiio/ansible-collection-libvirt.git
+    version: 0.6.8
   - name: community.rabbitmq
+    type: git
+    source: https://github.com/ansible-collections/community.rabbitmq.git
+    version: 1.7.0
   - name: community.docker
+    type: git
+    source: https://github.com/ansible-collections/community.docker.git
+    version: 5.4.2
