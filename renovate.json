@@ -1,33 +1,32 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended"
-  ],
-  "enabledManagers": [
-    "custom.regex"
-  ],
+  "description": "Applied on top of the pokerops/ansible-utils preset by the renovate workflow. customManagers are added to the preset ones, bumpVersions replaces the preset value, so it repeats galaxy.yml",
   "customManagers": [
     {
       "customType": "regex",
       "description": "Pinned component versions annotated with a renovate comment",
-      "managerFilePatterns": [
-        "/^roles/.+/defaults/.+\\.ya?ml$/"
-      ],
+      "managerFilePatterns": ["/^roles/.+/defaults/.+\\.ya?ml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\n\\S+_version:\\s*\"(?<currentValue>[^\"]+)\""
       ]
-    },
+    }
+  ],
+  "bumpVersions": [
     {
-      "customType": "regex",
-      "description": "Container images pinned in justfile variables, the renovate image itself included",
-      "managerFilePatterns": [
-        "/^justfile$/"
+      "description": "check-version requires the collection, python package and script repository versions to match, so they are raised together",
+      "name": "collection release",
+      "filePatterns": [
+        "galaxy.yml",
+        "pyproject.toml",
+        "uv.lock",
+        "roles/monitoring/defaults/main.yml"
       ],
       "matchStrings": [
-        "[A-Z_]+_IMAGE := '(?<depName>[^':]+):(?<currentValue>[^'/][^']*)'"
+        "(^|\\n)version:[ \\t]*[\"']?(?<version>\\d+\\.\\d+\\.\\d+)[\"']?[ \\t]*(\\r?\\n|$)",
+        "\\nname = \"pokerops-monitoring\"\\nversion = \"(?<version>\\d+\\.\\d+\\.\\d+)\"",
+        "\\nmonitoring_script_repo_version: \"(?<version>\\d+\\.\\d+\\.\\d+)\""
       ],
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "semver"
+      "bumpType": "patch"
     }
   ]
 }

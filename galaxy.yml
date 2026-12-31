@@ -25,10 +25,10 @@ build_ignore:
   - .devbox
   - .venv
   - .ansible
+  - .claude
   - ansible_collections
   - argocd
   - libvirt
-  - bin
   - dist
   - python
   - tests

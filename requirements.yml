@@ -8,14 +8,16 @@ collections:
   - name: pokerops.monitoring
     source: .
     type: dir
-  - name: pokerops.rke2
-    type: git
-    source: https://github.com/pokerops/ansible-collection-rke2.git
-    version: 0.12.14
+  - name: https://github.com/pokerops/ansible-collection-rke2/releases/download/0.12.17/pokerops-rke2-0.12.17.tar.gz
+    type: url
   - name: nephelaiio.plugins
     type: git
     source: https://github.com/nephelaiio/ansible-collection-plugins.git
     version: 0.1.7
+  - name: nephelaiio.consul
+    type: git
+    source: https://github.com/nephelaiio/ansible-collection-consul.git
+    version: 0.4.5
   - name: nephelaiio.libvirt
     type: git
     source: https://github.com/nephelaiio/ansible-collection-libvirt.git

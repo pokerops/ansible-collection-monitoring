@@ -4,7 +4,7 @@ monitoring_vector_version: "0.62.0"
 
 monitoring_script_venv: /opt/pokerops
 monitoring_script_repo_url: "https://github.com/pokerops/ansible-collection-monitoring.git"
-monitoring_script_repo_version: "0.2.5"
+monitoring_script_repo_version: "0.2.6"
 monitoring_script_package: "" #  optional path for local wheel build, overrides monitoring_script_repo_url when set
 monitoring_script_path: /usr/local/bin/monitor
 
