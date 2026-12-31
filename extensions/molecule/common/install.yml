@@ -173,6 +173,7 @@
 
         # Queues and exchanges are per host so that each Vector agent
         # receives its own copy of every published message
+        # The management API can still drop connections right after startup, so retry each request
         - name: Create RabbitMQ queues
           community.rabbitmq.rabbitmq_queue:
             name: "{{ item }}"
@@ -181,6 +182,10 @@
             login_host: "{{ rabbitmq_host }}"
             login_port: "{{ rabbitmq_api_port }}"
             vhost: "{{ rabbitmq_vhost }}"
+          register: _rabbitmq_queues
+          retries: 5
+          delay: 5
+          until: _rabbitmq_queues is success
           loop: "{{ ansible_play_hosts_all | map('extract', hostvars, 'rabbitmq_queue') | list }}"
 
         - name: Create RabbitMQ exchanges
@@ -192,6 +197,10 @@
             login_host: "{{ rabbitmq_host }}"
             login_port: "{{ rabbitmq_api_port }}"
             vhost: "{{ rabbitmq_vhost }}"
+          register: _rabbitmq_exchanges
+          retries: 5
+          delay: 5
+          until: _rabbitmq_exchanges is success
           loop: "{{ ansible_play_hosts_all }}"
 
         - name: Create RabbitMQ bindings
@@ -204,6 +213,10 @@
             login_host: "{{ rabbitmq_host }}"
             login_port: "{{ rabbitmq_api_port }}"
             vhost: "{{ rabbitmq_vhost }}"
+          register: _rabbitmq_bindings
+          retries: 5
+          delay: 5
+          until: _rabbitmq_bindings is success
           loop: "{{ ansible_play_hosts_all | product(['rabbitmq_queue']) | list }}"
           loop_control:
             label: "{{ item.0 }} - {{ item.1 }}"
