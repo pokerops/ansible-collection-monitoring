@@ -220,6 +220,14 @@
           loop: "{{ ansible_play_hosts_all | product(['rabbitmq_queue']) | list }}"
           loop_control:
             label: "{{ item.0 }} - {{ item.1 }}"
+      rescue:
+        - name: Collect RabbitMQ deployment diagnostics
+          ansible.builtin.include_tasks:
+            file: tasks/diagnostics.yml
+
+        - name: Fail RabbitMQ server setup
+          ansible.builtin.fail:
+            msg: "RabbitMQ setup failed on task '{{ ansible_failed_task.name }}', see the cluster diagnostics above"
 
     - name: Verify RabbitMQ AMQP endpoint from guests
       block:

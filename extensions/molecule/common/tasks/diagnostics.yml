@@ -1,0 +1,85 @@
+---
+# Record the state of the cluster, its guests and the KVM host before molecule destroys them. Nothing here may fail,
+# so that the original error is the one reported. The log directory is uploaded as an artifact by the libvirt workflow
+- name: Collect cluster diagnostics
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -o pipefail
+      k() { echo; echo "### kubectl $*"; timeout 30 kubectl --request-timeout=20s "$@" 2>&1; }
+      echo "### kvm host"; date -u; nproc; uptime; free -m; df -h /
+      k get nodes -o wide
+      k top nodes
+      k top pods -A --sort-by=cpu | head -n 40
+      k describe nodes | grep -vE '^ +(beta\.|node\.|kubernetes\.io|etcd\.|rke2\.)'
+      k get pods -A -o wide
+      k -n rabbitmq get deployment,replicaset,pod,service,endpointslice -o wide
+      k -n rabbitmq describe pods
+      k -n rabbitmq logs deployment/rabbitmq --tail=150
+      k -n rabbitmq logs deployment/rabbitmq --tail=150 --previous
+      k -n rabbitmq get events --sort-by=.lastTimestamp
+      k get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -n 80
+      k get jobs -A
+      exit 0
+  environment:
+    KUBECONFIG: "{{ molecule_local_kubeconfig }}"
+  register: _diagnostics_cluster
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  failed_when: false
+
+- name: Collect guest diagnostics
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -o pipefail
+      echo "### guest {{ item }}"; date -u; uname -r; nproc; uptime; free -m; df -h /
+      for resource in cpu memory io; do echo "# pressure ${resource}"; cat "/proc/pressure/${resource}"; done
+      echo "# vmstat"; timeout 15 vmstat 1 5
+      echo "# processes by cpu"; ps -eo pid,pcpu,pmem,rss,stat,etime,comm --sort=-pcpu | head -n 20
+      echo "# processes by memory"; ps -eo pid,pcpu,pmem,rss,stat,etime,comm --sort=-rss | head -n 20
+      echo "# kernel"; dmesg -T | grep -iE 'oom|out of memory|hung|blocked for|i/o error|soft lockup' | tail -n 40
+      echo "# rke2"; timeout 20 journalctl -u 'rke2-*' --since '-15min' --no-pager | grep -iE 'error|warn|slow|timeout|took too long' | tail -n 60
+      exit 0
+  register: _diagnostics_guests
+  loop: "{{ groups['rke2_server'] }}"
+  delegate_to: "{{ item }}"
+  become: true
+  ignore_unreachable: true
+  changed_when: false
+  failed_when: false
+
+- name: Create diagnostics log directory
+  ansible.builtin.file:
+    path: "{{ lookup('ansible.builtin.env', 'MOLECULE_LOGDIR', default='/tmp/logs') }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  failed_when: false
+
+- name: Write diagnostics log
+  ansible.builtin.copy:
+    content: "{{ _diagnostics_output | join('\n\n') }}\n"
+    dest: "{{ _diagnostics_dir }}/diagnostics.log"
+    mode: "0644"
+  vars:
+    _diagnostics_dir: "{{ lookup('ansible.builtin.env', 'MOLECULE_LOGDIR', default='/tmp/logs') }}"
+    _diagnostics_output: "{{ [_diagnostics_cluster.stdout | default('')] + (_diagnostics_guests.results | map(attribute='stdout', default='') | list) }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  failed_when: false
+
+- name: Show cluster diagnostics
+  ansible.builtin.debug:
+    var: _diagnostics_cluster.stdout_lines
+
+- name: Show guest diagnostics
+  ansible.builtin.debug:
+    var: item.stdout_lines
+  loop: "{{ _diagnostics_guests.results }}"
+  loop_control:
+    label: "{{ item.item }}"
