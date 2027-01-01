@@ -9,6 +9,7 @@ dist/
 .ansible/
 .vscode/
 .devbox/
+.claude/
 .molecule/
 ansible_collections/
 libvirt/

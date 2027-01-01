@@ -33,7 +33,7 @@ ansible-galaxy collection install pokerops.monitoring
 ```bash
 git clone https://github.com/pokerops/ansible-collection-monitoring.git
 cd ansible-collection-monitoring
-devbox run make install
+devbox run -- just install requirements
 ```
 
 ## Playbooks
@@ -140,8 +140,8 @@ This collection uses Molecule for testing. To run tests:
 
 ```bash
 devbox shell
-make install
-make test
+just install requirements
+just test
 ```
 
 ### Tested Distributions
@@ -161,8 +161,8 @@ To set up a local development environment:
 
 ```bash
 devbox shell
-devbox make install
-devbox make create prepare converge verify
+just install requirements
+just create prepare converge verify
 ```
 
 The collection structure is as follows after import of external roles:

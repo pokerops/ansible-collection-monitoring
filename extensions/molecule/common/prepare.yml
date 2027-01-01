@@ -3,6 +3,37 @@
   hosts: "all"
   become: true
   tasks:
+    # Unattended upgrades start at a random time after boot and hold the dpkg lock past the apt module timeout
+    - name: Disable automatic updates
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Mask apt timers
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            state: stopped
+            enabled: false
+            masked: true
+          loop:
+            - apt-daily.timer
+            - apt-daily-upgrade.timer
+
+        # Let a run already in progress finish, interrupting it can leave dpkg half configured
+        - name: Wait for running updates
+          ansible.builtin.command: # noqa: command-instead-of-module
+            cmd: systemctl is-active apt-daily.service apt-daily-upgrade.service
+          register: _apt_services
+          changed_when: false
+          failed_when: false
+          retries: 60
+          delay: 10
+          until: _apt_services.stdout_lines | intersect(['active', 'activating', 'deactivating', 'reloading']) | length == 0
+
+        - name: Verify no updates are running
+          ansible.builtin.assert:
+            that: _apt_services.stdout_lines | intersect(['active', 'activating', 'deactivating', 'reloading']) | length == 0
+            fail_msg: "Automatic updates are still running: {{ _apt_services.stdout_lines }}"
+            quiet: true
+
     - name: Update apt cache
       ansible.builtin.apt:
         update_cache: true
